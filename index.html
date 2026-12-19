@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bengaluru in 3D</title>
+<meta name="description" content="Interactive 3D map of Bengaluru: Google Photorealistic 3D Tiles or free 3D buildings with satellite imagery, every area by zone, landmark fly-through tour.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.23.0/dist/maplibre-gl.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+<style>
+:root{--bg:#0d1311;--panel:rgba(13,19,17,.86);--line:rgba(255,255,255,.1);--ink:#eef2ef;--mute:#9db0a7;--acc:#b28cf0;--acc2:#7a52c7}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.45 Outfit,system-ui,sans-serif;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+#map,#globe{position:absolute;inset:0}
+#globe{display:none}
+body.g #globe{display:block}body.g #map{display:none}
+.cesium-viewer-bottom{left:auto!important;right:8px;bottom:4px!important}
+.cesium-widget-credits{font-size:11px}
+
+#side{position:absolute;top:12px;left:12px;bottom:12px;width:340px;display:flex;flex-direction:column;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:18px;z-index:5;transition:transform .3s}
+body.hide #side{transform:translateX(calc(-100% - 20px))}
+header{padding:18px 18px 10px}
+h1{margin:0;font-size:30px;line-height:1.05;font-weight:700;letter-spacing:-.01em}
+h1 span{color:var(--acc)}
+header p{margin:6px 0 0;color:var(--mute);font-size:13.5px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:14px 18px 0;padding:4px;border-radius:12px;background:rgba(255,255,255,.06)}
+.seg button{border:0;background:none;padding:9px 6px;border-radius:9px;cursor:pointer;font-weight:600;font-size:13.5px;color:var(--mute)}
+.seg button.on{background:var(--acc);color:#140b22}
+#keybox{margin:10px 18px 0;padding:12px;border-radius:12px;background:rgba(178,140,240,.1);border:1px solid rgba(178,140,240,.3);font-size:13px;display:none}
+body.needkey #keybox{display:block}
+#keybox input{width:100%;margin:8px 0 6px;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:rgba(0,0,0,.35);font-size:16px}
+#keybox a{color:var(--acc)}
+#keybox .row{display:flex;gap:6px}
+#keybox select{flex:0 0 auto;padding:0 8px;border-radius:9px;border:1px solid var(--line);background:#1a2420}
+.search{position:relative;margin:12px 18px 6px}
+.search input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.3);font-size:16px}
+.search input:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#hits{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:#141d1a;border:1px solid var(--line);border-radius:12px;overflow:hidden;z-index:9;display:none}
+#hits button{display:block;width:100%;text-align:left;padding:10px 12px;border:0;background:none;cursor:pointer;font-size:13.5px;border-top:1px solid var(--line)}
+#hits button:first-child{border-top:0}
+#hits button:hover{background:rgba(178,140,240,.15)}
+.tabs{display:flex;gap:16px;padding:6px 18px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:8px 0 10px;cursor:pointer;color:var(--mute);font-weight:600;border-bottom:2px solid transparent}
+.tabs button.on{color:var(--ink);border-color:var(--acc)}
+#list{flex:1;overflow-y:auto;padding:6px 10px 14px}
+#list h3{margin:14px 8px 4px;font-size:12.5px;font-weight:600;color:var(--acc)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px}
+.chips button{border:1px solid var(--line);background:rgba(255,255,255,.04);border-radius:999px;padding:6px 11px;font-size:13px;cursor:pointer}
+.chips button:hover,.chips button.on{background:var(--acc);color:#140b22;border-color:var(--acc)}
+.lm{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:9px 8px;border-radius:10px;cursor:pointer}
+.lm:hover,.lm.on{background:rgba(178,140,240,.14)}
+.lm b{flex:none;width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:rgba(178,140,240,.18);color:var(--acc);font-size:13px}
+.lm span{display:block;font-weight:600;font-size:14px}
+.lm small{display:block;color:var(--mute);font-size:12.5px}
+
+#bar{position:absolute;left:50%;bottom:22px;width:max-content;transform:translateX(-50%);display:flex;gap:6px;padding:6px;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid var(--line);border-radius:16px;z-index:5;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px)}
+body:not(.hide) #bar{left:calc(50% + 176px);max-width:calc(100% - 380px)}
+#bar button{border:0;background:none;padding:10px 13px;border-radius:11px;cursor:pointer;font-weight:600;font-size:13.5px;white-space:nowrap;min-height:44px}
+#bar button:hover{background:rgba(255,255,255,.08)}
+#bar button.on{background:var(--acc);color:#140b22}
+#bar .fr{display:none}body:not(.g) #bar .fr{display:inline-block}
+#toggle{position:absolute;top:12px;left:364px;z-index:6;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-size:18px;transition:left .3s}
+body.hide #toggle{left:12px}
+#hud{position:absolute;top:14px;right:14px;z-index:5;padding:10px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line);max-width:300px;transition:opacity .4s}
+#hud strong{display:block;font-size:19px;line-height:1.15}
+#hud small{color:var(--mute);font-size:13px}
+#hud:empty{opacity:0}
+#toast{position:absolute;top:auto;bottom:96px;right:14px;z-index:7;max-width:330px;padding:12px 14px;border-radius:12px;background:#3b1d24;border:1px solid #7b3b4a;font-size:13.5px;display:none}
+.maplibregl-ctrl-top-right{top:78px}
+@media(max-width:760px){
+ #side{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:46vh}
+ body.hide #side{transform:translateY(calc(100% + 20px))}
+ #toggle{left:auto;right:12px;top:12px}body.hide #toggle{left:auto}
+ #bar,body:not(.hide) #bar{left:50%;bottom:auto;top:64px;max-width:calc(100% - 16px)}
+ body:not(.hide) #bar{display:none}
+ #hud{top:12px;left:12px;right:auto;max-width:calc(100% - 80px)}
+ h1{font-size:24px}
+}
+#blocked{position:absolute;inset:0;z-index:20;display:grid;place-items:center;padding:20px;background:rgba(8,12,10,.92)}
+#blocked[hidden]{display:none}
+#blocked>div{max-width:440px;padding:24px;border-radius:18px;background:#141d1a;border:1px solid var(--line)}
+#blocked h2{margin:0 0 8px;font-size:24px;line-height:1.15}#blocked p{color:var(--mute);margin:0 0 10px}
+#blocked button{margin-top:6px;padding:12px 18px;border:0;border-radius:11px;background:var(--acc);color:#140b22;font-weight:700;cursor:pointer;min-height:44px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="globe"></div>
+
+<aside id="side">
+ <header>
+  <h1>Bengaluru <span>in 3D</span></h1>
+  <p>Fly over every neighbourhood of the Garden City, from Majestic to Whitefield and Yelahanka to Electronic City.</p>
+ </header>
+ <div class="seg" role="tablist">
+  <button id="mFree" class="on">3D Buildings + Satellite</button>
+  <button id="mGoogle">Google Photorealistic</button>
+ </div>
+ <div id="keybox">
+  Google Photorealistic 3D needs your own key (free tier). Paste a <b>Google Maps Platform key</b> with <i>Map Tiles API</i> enabled, or a <b>Cesium ion token</b>.
+  <div class="row"><select id="ktype" aria-label="Key type"><option value="google">Google key</option><option value="ion">Cesium ion</option></select>
+  <input id="key" type="password" placeholder="Paste key here" autocomplete="off" spellcheck="false"></div>
+  <button id="keygo" style="width:100%;padding:10px;border:0;border-radius:9px;background:var(--acc);color:#140b22;font-weight:700;cursor:pointer">Load photorealistic city</button>
+  <div style="margin-top:8px;color:var(--mute)">Get one: <a href="https://console.cloud.google.com/google/maps-apis/api-list" target="_blank" rel="noopener">Google Cloud console</a> · <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">Cesium ion</a>. Stored only in this browser.</div>
+ </div>
+ <div class="search">
+  <input id="q" type="search" placeholder="Search any place, street or address in Bengaluru" autocomplete="off" aria-label="Search">
+  <div id="hits"></div>
+ </div>
+ <div class="tabs">
+  <button id="tAreas" class="on">All areas</button>
+  <button id="tLm">Landmarks</button>
+ </div>
+ <div id="list"></div>
+</aside>
+<button id="toggle" aria-label="Show or hide panel">☰</button>
+
+<div id="hud"></div>
+<div id="toast"></div>
+<div id="blocked" hidden><div><h2>This viewer can't load live maps</h2><p>The 3D city streams map imagery and buildings from the internet. The app or preview you opened this in blocks that.</p><p>Open this page in <b>Chrome, Safari or Edge</b> instead: download the file and open it there, or use the web link if you have one.</p><button id="blockedX">Try anyway</button></div></div>
+
+<nav id="bar">
+ <button id="bTour">▶ Cinematic tour</button>
+ <button id="bOrbit">⟳ Orbit</button>
+ <button id="bSat" class="fr on">Satellite</button>
+ <button id="bNight" class="fr">Night</button>
+ <button id="bTilt">Tilt</button>
+ <button id="bHome">City view</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.23.0/dist/maplibre-gl.js"></script>
+<script>
+{
+// ---------- Data: every area of Bengaluru, grouped by zone ----------
+const ZONES = [
+ ["Central (CBD)", [["MG Road",12.9756,77.6066],["Brigade Road",12.9719,77.6070],["Church Street",12.9752,77.6034],["Commercial Street",12.9822,77.6088],["Shivajinagar",12.9857,77.6057],["Vasanth Nagar",12.9892,77.5948],["Richmond Town",12.9630,77.6010],["Shanthala Nagar",12.9680,77.6000],["Cunningham Road",12.9880,77.5940],["Lavelle Road",12.9700,77.5975],["Residency Road",12.9690,77.6060],["Frazer Town",12.9980,77.6148],["Cox Town",12.9990,77.6230],["Cooke Town",13.0040,77.6250],["Benson Town",13.0010,77.6030],["Cantonment",12.9930,77.5980],["Sadashivanagar",13.0068,77.5813],["High Grounds",12.9900,77.5850]]],
+ ["Old City & West", [["Majestic",12.9767,77.5713],["Chickpet",12.9700,77.5770],["KR Market",12.9647,77.5772],["Gandhi Nagar",12.9790,77.5780],["Seshadripuram",12.9925,77.5780],["Malleshwaram",13.0035,77.5700],["Rajajinagar",12.9920,77.5520],["Basaveshwaranagar",12.9860,77.5400],["Vijayanagar",12.9700,77.5370],["Chamrajpet",12.9600,77.5650],["Srirampura",12.9930,77.5650],["Mahalakshmi Layout",13.0130,77.5450],["Nandini Layout",13.0150,77.5370],["Magadi Road",12.9750,77.5480],["Kamakshipalya",12.9840,77.5180],["Nagarbhavi",12.9600,77.5100]]],
+ ["South", [["Basavanagudi",12.9420,77.5750],["Jayanagar",12.9250,77.5838],["JP Nagar",12.9063,77.5857],["Banashankari",12.9255,77.5468],["BTM Layout",12.9166,77.6101],["Wilson Garden",12.9480,77.5990],["Lalbagh",12.9507,77.5848],["Girinagar",12.9400,77.5400],["Kumaraswamy Layout",12.9070,77.5620],["Padmanabhanagar",12.9170,77.5590],["Uttarahalli",12.9050,77.5440],["Bannerghatta Road",12.8880,77.5970],["Arekere",12.8850,77.6000],["Hulimavu",12.8790,77.6100],["Gottigere",12.8550,77.5880],["Kanakapura Road",12.8800,77.5600]]],
+ ["South-East", [["Koramangala",12.9352,77.6245],["HSR Layout",12.9116,77.6474],["Madiwala",12.9230,77.6180],["Silk Board",12.9172,77.6229],["Bommanahalli",12.9030,77.6250],["Bellandur",12.9260,77.6762],["Sarjapur Road",12.9100,77.6850],["Agara",12.9230,77.6450],["Ejipura",12.9400,77.6280],["Adugodi",12.9420,77.6100],["Electronic City",12.8452,77.6602],["Hosur Road",12.8900,77.6400],["Begur",12.8780,77.6300],["Haralur",12.9050,77.6650],["Kudlu Gate",12.8930,77.6390]]],
+ ["East", [["Indiranagar",12.9719,77.6412],["Domlur",12.9610,77.6387],["Ulsoor",12.9830,77.6200],["HAL / Old Airport Rd",12.9600,77.6550],["CV Raman Nagar",12.9850,77.6630],["Jeevan Bhima Nagar",12.9680,77.6560],["Murugeshpalya",12.9570,77.6550],["Banaswadi",13.0140,77.6510],["Kalyan Nagar",13.0270,77.6400],["Kammanahalli",13.0150,77.6370],["Ramamurthy Nagar",13.0130,77.6780],["KR Puram",13.0070,77.6960],["Old Madras Road",12.9940,77.6600],["Tin Factory",12.9970,77.6700]]],
+ ["Whitefield & Outer Ring Road", [["Whitefield",12.9698,77.7500],["ITPL",12.9866,77.7310],["Marathahalli",12.9569,77.7011],["Brookefield",12.9640,77.7180],["Kundalahalli",12.9620,77.7140],["Mahadevapura",12.9900,77.6950],["Hoodi",12.9920,77.7150],["Kadugodi",12.9980,77.7610],["Varthur",12.9400,77.7470],["Panathur",12.9370,77.7080],["Kadubeesanahalli",12.9400,77.6960],["Doddanekundi",12.9730,77.6950],["Hope Farm",12.9840,77.7520]]],
+ ["North", [["Hebbal",13.0358,77.5970],["RT Nagar",13.0210,77.5950],["Sanjay Nagar",13.0350,77.5770],["Yeshwanthpur",13.0237,77.5502],["Mathikere",13.0330,77.5630],["Peenya",13.0300,77.5200],["Jalahalli",13.0450,77.5450],["Vidyaranyapura",13.0770,77.5580],["Sahakara Nagar",13.0620,77.5880],["Manyata Tech Park",13.0450,77.6200],["Nagawara",13.0400,77.6240],["Hennur",13.0350,77.6400],["Thanisandra",13.0600,77.6330],["Hegde Nagar",13.0700,77.6200],["Jakkur",13.0780,77.6050]]],
+ ["Far North & Yelahanka", [["Yelahanka",13.1007,77.5963],["Yelahanka New Town",13.1000,77.5800],["Kogilu",13.1050,77.6150],["Bagalur",13.1350,77.6680],["Devanahalli",13.2470,77.7120],["Kempegowda Airport",13.1986,77.7066],["Doddaballapur Road",13.1200,77.5600],["Hesaraghatta",13.1350,77.4800]]],
+ ["South-West & RR Nagar", [["Rajarajeshwari Nagar",12.9200,77.5200],["Kengeri",12.9080,77.4820],["Mysore Road",12.9450,77.5250],["Banashankari 6th Stage",12.8950,77.5300],["Talaghattapura",12.8700,77.5400],["Bidadi",12.8000,77.3900]]],
+ ["Hills, lakes & outskirts", [["Nandi Hills",13.3702,77.6835],["Bannerghatta Park",12.8000,77.5770],["Hebbal Lake",13.0470,77.5880],["Sankey Tank",13.0094,77.5747],["Agara Lake",12.9220,77.6390],["Varthur Lake",12.9470,77.7370],["Madiwala Lake",12.9100,77.6150],["Turahalli Forest",12.8820,77.5250],["Hosakote",13.0700,77.7980],["Anekal",12.7100,77.6950],["Attibele",12.7790,77.7730]]]
+];
+
+// Landmarks: name, note, lat, lon, viewing distance (m), heading (deg)
+const LM = [
+ ["Vidhana Soudha","Neo-Dravidian seat of the state legislature",12.9794,77.5910,520,200],
+ ["Bangalore Palace","Tudor-style palace, 1878",12.9987,77.5921,560,150],
+ ["Lalbagh Glass House","Botanical garden & 1890 glass house",12.9507,77.5848,520,30],
+ ["Cubbon Park","300 acres of green in the CBD",12.9763,77.5929,1300,60],
+ ["UB City","Luxury towers on Vittal Mallya Road",12.9716,77.5960,520,240],
+ ["Chinnaswamy Stadium","Home of cricket in Bengaluru",12.9788,77.5996,560,320],
+ ["MG Road & Trinity","Boulevard, metro and Trinity Circle",12.9756,77.6066,700,90],
+ ["Ulsoor Lake","Island lake east of the CBD",12.9830,77.6200,1100,210],
+ ["World Trade Center","Brigade Gateway, Malleshwaram",13.0127,77.5550,600,120],
+ ["ISKCON Temple","Hare Krishna Hill, Rajajinagar",13.0098,77.5511,480,80],
+ ["Tipu Sultan's Summer Palace","Teak palace, 1791",12.9593,77.5737,380,0],
+ ["Bull Temple","Dodda Basavana Gudi, Basavanagudi",12.9425,77.5681,380,330],
+ ["KSR Bengaluru Station","City railway terminus, Majestic",12.9781,77.5695,800,250],
+ ["Koramangala","Startup capital & Forum Mall",12.9345,77.6113,900,40],
+ ["Indiranagar 100 ft Road","Cafés, pubs and boutiques",12.9719,77.6412,800,0],
+ ["Bellandur & ORR","Outer Ring Road tech corridor",12.9300,77.6800,1800,300],
+ ["Whitefield ITPL","International Tech Park",12.9866,77.7310,900,200],
+ ["Electronic City","Infosys campus & elevated tollway",12.8452,77.6602,1300,20],
+ ["Manyata Tech Park","North Bengaluru tech hub",13.0450,77.6200,1100,250],
+ ["Hebbal Flyover","Gateway to the airport road",13.0358,77.5970,800,330],
+ ["Kempegowda Airport","Terminal 2, the 'terminal in a garden'",13.1986,77.7066,1800,300],
+ ["Nandi Hills","Sunrise hill fort, 60 km north",13.3702,77.6835,2600,180]
+];
+const HOME = {lat:12.9716,lon:77.5946};
+
+const $ = id => document.getElementById(id);
+const body = document.body;
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let mode = 'free', tab = 'areas', orbiting = false, touring = false, tourIdx = 0, tourTimer = null;
+
+function hud(t, s){ $('hud').innerHTML = t ? `<strong>${esc(t)}</strong><small>${esc(s||'')}</small>` : ''; }
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display='none',8000); }
+
+// ---------- Sidebar ----------
+function renderList(){
+ if(tab==='areas'){
+  $('list').innerHTML = ZONES.map(([z,a],zi)=>`<h3>${esc(z)}</h3><div class="chips">${a.map(([n],i)=>`<button data-z="${zi}" data-i="${i}">${esc(n)}</button>`).join('')}</div>`).join('');
+ } else {
+  $('list').innerHTML = LM.map(([n,d],i)=>`<button class="lm" data-l="${i}"><b>${i+1}</b><div><span>${esc(n)}</span><small>${esc(d)}</small></div></button>`).join('');
+ }
+}
+$('list').addEventListener('click',e=>{
+ const b=e.target.closest('button'); if(!b) return;
+ stopAll();
+ document.querySelectorAll('#list .on').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+ if(b.dataset.l!=null){ goLandmark(+b.dataset.l); }
+ else { const [n,la,lo]=ZONES[b.dataset.z][1][b.dataset.i]; goPlace(n, ZONES[b.dataset.z][0], la, lo, 1400, 0); }
+ if(innerWidth<760) body.classList.add('hide');
+});
+$('tAreas').onclick=()=>{tab='areas';$('tAreas').classList.add('on');$('tLm').classList.remove('on');renderList()};
+$('tLm').onclick=()=>{tab='lm';$('tLm').classList.add('on');$('tAreas').classList.remove('on');renderList()};
+$('toggle').onclick=()=>body.classList.toggle('hide');
+renderList();
+
+// ---------- Free mode: MapLibre with OSM 3D buildings + satellite + terrain ----------
+let map, sat = true, night = false;
+const SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+function initFree(){
+ if(!window.maplibregl){ blocked(); return; }
+ map = new maplibregl.Map({
+  container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
+  center:[HOME.lon,HOME.lat], zoom:15.2, pitch:62, bearing:-20, maxPitch:85,
+  canvasContextAttributes:{antialias:true}, attributionControl:{compact:true}
+ });
+ map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
+ map.addControl(new maplibregl.ScaleControl(),'bottom-right');
+ map.on('load',()=>{
+  const layers = map.getStyle().layers;
+  const firstLine = layers.find(l=>l['source-layer']==='transportation' || l.type==='symbol');
+  map.addSource('sat',{type:'raster',tiles:[SAT_URL],tileSize:256,maxzoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'});
+  map.addLayer({id:'sat',type:'raster',source:'sat',paint:{'raster-saturation':0.1,'raster-contrast':0.08}}, firstLine && firstLine.id);
+  map.addSource('dem',{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:14,attribution:'Terrain: Mapzen / AWS'});
+  map.setTerrain({source:'dem',exaggeration:1.4});
+  // Replace the stock building layer with a richer, height-shaded extrusion
+  for(const l of layers) if(l.type==='fill-extrusion' || l.id==='building') map.removeLayer(l.id);
+  const lbl = map.getStyle().layers.find(l=>l.type==='symbol');
+  map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:13,
+   paint:{
+    'fill-extrusion-color':buildingColor(),
+    'fill-extrusion-height':['interpolate',['linear'],['zoom'],13,0,14.5,['coalesce',['get','render_height'],8]],
+    'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
+    'fill-extrusion-opacity':0.94,
+    'fill-extrusion-vertical-gradient':true
+   }}, lbl && lbl.id);
+  applyLook();
+  hud('Bengaluru','Garden City · Silicon Valley of India');
+ });
+ map.on('error',e=>{ if(e && e.error && /openfreemap|style/i.test(String(e.error.message||''))) toast('Could not load map tiles: '+e.error.message); });
+ for(const ev of ['mousedown','touchstart','wheel']) map.getCanvas().addEventListener(ev,()=>{ if(orbiting||touring) stopAll(); },{passive:true});
+}
+function buildingColor(){
+ return night
+  ? ['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#2a2140',20,'#4b3478',50,'#8f63d9',100,'#d9b8ff',160,'#fff1c9']
+  : ['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#e9e2d6',15,'#e0d6c5',40,'#cbbfd9',80,'#a88fd6',150,'#7a52c7'];
+}
+function applyLook(){
+ if(!map || !map.getLayer('b3d')) return;
+ map.setLayoutProperty('sat','visibility',sat?'visible':'none');
+ map.setPaintProperty('sat','raster-brightness-max',night?0.35:1);
+ map.setPaintProperty('b3d','fill-extrusion-color',buildingColor());
+ for(const l of map.getStyle().layers){
+  if(l.type==='background') map.setPaintProperty(l.id,'background-color',night?'#0b0f14':'#f1eee8');
+ }
+ try{
+  map.setSky(night
+   ? {'sky-color':'#05060d','horizon-color':'#241a3d','fog-color':'#0a0c16','sky-horizon-blend':0.6,'horizon-fog-blend':0.4,'fog-ground-blend':0.3,'atmosphere-blend':0.6}
+   : {'sky-color':'#7fb6ea','horizon-color':'#e8eef5','fog-color':'#dfe7ee','sky-horizon-blend':0.5,'horizon-fog-blend':0.6,'fog-ground-blend':0.15,'atmosphere-blend':0.8});
+  map.setLight({anchor:'map',color:night?'#c9b6ff':'#ffffff',intensity:night?0.25:0.4,position:[1.5,night?200:210,night?20:40]});
+ }catch(e){}
+}
+
+// ---------- Google mode: CesiumJS + Google Photorealistic 3D Tiles ----------
+let viewer = null, gKey = null, gTileset = null;
+const CESIUM = 'https://cdn.jsdelivr.net/npm/cesium@1.147.0/Build/Cesium/';
+function loadCesium(){
+ if(window.Cesium) return Promise.resolve();
+ window.CESIUM_BASE_URL = CESIUM;
+ return loadCesium.p ||= new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=CESIUM+'Cesium.js'; s.onload=res; s.onerror=()=>{loadCesium.p=null;rej(new Error('Cesium failed to load'))}; document.head.appendChild(s); });
+}
+async function initGoogle(type, key){
+ try{ await loadCesium(); }catch(e){ toast('Cesium failed to load. Check your internet connection.'); return false; }
+ try{
+  if(!viewer){
+   if(type==='ion') Cesium.Ion.defaultAccessToken = key;
+   viewer = new Cesium.Viewer('globe',{
+    baseLayer:false, geocoder:false, baseLayerPicker:false, homeButton:false, sceneModePicker:false,
+    navigationHelpButton:false, animation:false, timeline:false, fullscreenButton:false, infoBox:false,
+    selectionIndicator:false, requestRenderMode:false
+   });
+   viewer.scene.globe.show = false;
+   viewer.scene.skyAtmosphere.show = true;
+   viewer.scene.screenSpaceCameraController.enableCollisionDetection = true;
+   viewer.scene.postProcessStages.fxaa.enabled = true;
+   const h = viewer.screenSpaceEventHandler;
+   for(const t of [Cesium.ScreenSpaceEventType.LEFT_DOWN,Cesium.ScreenSpaceEventType.RIGHT_DOWN,Cesium.ScreenSpaceEventType.WHEEL,Cesium.ScreenSpaceEventType.PINCH_START])
+    h.setInputAction(()=>{ if(orbiting||touring) stopAll(); }, t);
+  }
+  if(!gTileset){
+   const opts = {onlyUsingWithGoogleGeocoder:true};
+   if(type==='google') opts.key = key;
+   gTileset = await Cesium.createGooglePhotorealistic3DTileset(opts,{maximumScreenSpaceError:8});
+   viewer.scene.primitives.add(gTileset);
+   gTileset.tileFailed.addEventListener(e=>{ if(!initGoogle.warned){initGoogle.warned=1; toast('Some tiles failed: '+(e.message||'check that Map Tiles API is enabled for this key.'));} });
+  }
+  gKey = {type,key};
+  return true;
+ }catch(e){
+  toast('Could not load Google 3D tiles: '+String(e.message||e).replace(/\.+$/,'')+'. Check the key and that Map Tiles API is enabled.');
+  gTileset = null;
+  return false;
+ }
+}
+// Ground height near Bengaluru in ellipsoid metres (≈920 m MSL minus ~88 m geoid)
+const GROUND = 830;
+function gFly(lat, lon, range, heading, pitchDeg, dur){
+ viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+ const bs = new Cesium.BoundingSphere(Cesium.Cartesian3.fromDegrees(lon,lat,GROUND), 40);
+ return new Promise(res=>viewer.camera.flyToBoundingSphere(bs,{
+  offset:new Cesium.HeadingPitchRange(Cesium.Math.toRadians(heading),Cesium.Math.toRadians(pitchDeg),range),
+  duration:dur, complete:res, cancel:res
+ }));
+}
+
+// ---------- Unified navigation ----------
+let tilt = true;
+function goPlace(name, sub, lat, lon, range, heading, dur){
+ hud(name, sub);
+ if(mode==='google' && viewer){ return gFly(lat,lon,range,heading,tilt?-32:-80,dur??3.2); }
+ if(!map) return Promise.resolve();
+ const zoom = Math.max(12, Math.min(18.2, 25.6 - Math.log2(range)));
+ return new Promise(res=>{ map.once('moveend',res); map.flyTo({center:[lon,lat],zoom,pitch:tilt?64:0,bearing:heading,duration:(dur??3.2)*1000,essential:true,curve:1.6}); });
+}
+function goLandmark(i){ const [n,d,la,lo,r,h]=LM[i]; return goPlace(n,d,la,lo,r,h); }
+
+// Orbit
+let orbitRaf = 0;
+function startOrbit(){
+ orbiting = true; $('bOrbit').classList.add('on');
+ if(mode==='google' && viewer){
+  const c = viewer.camera, ray = new Cesium.Ray(c.positionWC, c.directionWC);
+  const p = viewer.scene.globe.ellipsoid.cartesianToCartographic(c.positionWC);
+  // aim at point in front of camera at ground height
+  const t = Math.max(200, (p.height-GROUND)/Math.max(0.2,Math.sin(-c.pitch)));
+  const target = Cesium.Ray.getPoint(ray, t);
+  const range = Cesium.Cartesian3.distance(c.positionWC, target);
+  let hd = c.heading, pt = Math.min(-0.25, c.pitch);
+  const step = ()=>{ if(!orbiting) return; hd += 0.0025; c.lookAt(target,new Cesium.HeadingPitchRange(hd,pt,range)); orbitRaf=requestAnimationFrame(step); };
+  step();
+ } else if(map){
+  const step = ()=>{ if(!orbiting) return; map.setBearing(map.getBearing()+0.12); orbitRaf=requestAnimationFrame(step); };
+  step();
+ }
+}
+function stopOrbit(){
+ orbiting=false; cancelAnimationFrame(orbitRaf); $('bOrbit').classList.remove('on');
+ if(viewer) viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+}
+function stopAll(){ stopOrbit(); touring=false; clearTimeout(tourTimer); $('bTour').classList.remove('on'); $('bTour').textContent='▶ Cinematic tour'; if(map) map.stop(); if(viewer) viewer.camera.cancelFlight(); }
+async function tourStep(){
+ if(!touring) return;
+ const i = tourIdx % LM.length; tourIdx++;
+ const [n,d,la,lo,r,h]=LM[i];
+ document.querySelectorAll('.lm').forEach(x=>x.classList.toggle('on',+x.dataset.l===i));
+ await goPlace(n,`${i+1}/${LM.length} · ${d}`,la,lo,r,h,i===0?3:5);
+ if(!touring) return;
+ startOrbit(); $('bOrbit').classList.remove('on');
+ tourTimer=setTimeout(()=>{ if(!touring) return; stopOrbit(); tourStep(); },7000);
+}
+$('bTour').onclick=()=>{ if(touring){stopAll();return;} stopAll(); touring=true; $('bTour').classList.add('on'); $('bTour').textContent='■ Stop tour'; tourStep(); };
+$('bOrbit').onclick=()=>{ if(orbiting) stopOrbit(); else { touring=false; clearTimeout(tourTimer); startOrbit(); } };
+$('bSat').onclick=()=>{ sat=!sat; $('bSat').classList.toggle('on',sat); applyLook(); };
+$('bNight').onclick=()=>{ night=!night; $('bNight').classList.toggle('on',night); applyLook(); };
+$('bTilt').onclick=()=>{
+ tilt=!tilt; $('bTilt').classList.toggle('on',!tilt); $('bTilt').textContent=tilt?'Tilt':'Top-down';
+ if(mode==='free'&&map) map.easeTo({pitch:tilt?64:0,duration:900});
+ else if(viewer){ const c=viewer.camera; c.flyTo({destination:c.positionWC,orientation:{heading:c.heading,pitch:Cesium.Math.toRadians(tilt?-32:-89)},duration:1}); }
+};
+$('bHome').onclick=()=>{ stopAll(); goPlace('Bengaluru','Garden City · Silicon Valley of India',12.9716,77.5946,mode==='google'?9000:14000,-20); };
+
+// Mode switching
+async function setMode(m){
+ stopAll();
+ if(m==='google'){
+  $('mGoogle').classList.add('on'); $('mFree').classList.remove('on');
+  if(!gTileset){ body.classList.add('needkey'); body.classList.remove('hide'); $('key').focus(); return; }
+  mode='google'; body.classList.add('g'); body.classList.remove('needkey');
+  goLandmark(0);
+ } else {
+  mode='free'; body.classList.remove('g','needkey');
+  $('mFree').classList.add('on'); $('mGoogle').classList.remove('on');
+  if(map) map.resize();
+ }
+}
+$('mFree').onclick=()=>setMode('free');
+$('mGoogle').onclick=()=>setMode('google');
+$('ktype').value = store.get('blr3d_ktype') || 'google';
+$('key').value = store.get('blr3d_key') || '';
+$('keygo').onclick=async()=>{
+ const k=$('key').value.trim(), t=$('ktype').value;
+ if(!k){ toast('Paste a key first.'); return; }
+ $('keygo').textContent='Loading…';
+ body.classList.add('g');
+ const ok = await initGoogle(t,k);
+ $('keygo').textContent='Load photorealistic city';
+ if(ok){ store.set('blr3d_key',k); store.set('blr3d_ktype',t); setMode('google'); }
+ else body.classList.remove('g');
+};
+$('key').addEventListener('keydown',e=>{ if(e.key==='Enter') $('keygo').click(); });
+
+// ---------- Search: local areas first, then online geocoder ----------
+const ALL = [...ZONES.flatMap(([z,a])=>a.map(([n,la,lo])=>({n,s:z,la,lo,r:1400,h:0}))), ...LM.map(([n,d,la,lo,r,h])=>({n,s:d,la,lo,r,h}))];
+let qT=0, hits=[];
+function showHits(list){
+ hits=list; const box=$('hits');
+ box.innerHTML = list.map((h,i)=>`<button data-h="${i}">${esc(h.n)}<br><small style="color:var(--mute)">${esc(h.s)}</small></button>`).join('');
+ box.style.display = list.length?'block':'none';
+}
+$('q').addEventListener('input',()=>{
+ const q=$('q').value.trim().toLowerCase();
+ clearTimeout(qT);
+ if(q.length<2){ showHits([]); return; }
+ const local = ALL.filter(x=>x.n.toLowerCase().includes(q)).slice(0,6);
+ showHits(local);
+ qT=setTimeout(async()=>{
+  try{
+   let online=[];
+   if(mode==='google' && gKey && gKey.type==='google'){
+    const r=await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q+', Bengaluru')}&bounds=12.70,77.35|13.40,77.85&region=in&key=${encodeURIComponent(gKey.key)}`);
+    const j=await r.json();
+    online=(j.results||[]).slice(0,5).map(x=>({n:x.formatted_address.split(',')[0],s:x.formatted_address,la:x.geometry.location.lat,lo:x.geometry.location.lng,r:600,h:0}));
+   } else {
+    const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&bounded=1&viewbox=77.30,13.40,77.90,12.70&q=${encodeURIComponent(q)}`,{headers:{'Accept-Language':'en'}});
+    const j=await r.json();
+    online=j.map(x=>({n:x.name||x.display_name.split(',')[0],s:x.display_name,la:+x.lat,lo:+x.lon,r:600,h:0}));
+   }
+   if($('q').value.trim().toLowerCase()===q) showHits([...local,...online].slice(0,10));
+  }catch(e){}
+ },450);
+});
+$('hits').addEventListener('click',e=>{
+ const b=e.target.closest('button'); if(!b) return;
+ const h=hits[+b.dataset.h]; showHits([]); $('q').blur(); stopAll();
+ goPlace(h.n,h.s,h.la,h.lo,h.r,h.h);
+ if(innerWidth<760) body.classList.add('hide');
+});
+$('q').addEventListener('keydown',e=>{ if(e.key==='Enter' && hits[0]) $('hits').querySelector('button').click(); if(e.key==='Escape') showHits([]); });
+document.addEventListener('click',e=>{ if(!e.target.closest('.search')) showHits([]); });
+addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key==='o') $('bOrbit').click(); if(e.key==='t') $('bTour').click(); if(e.key==='h') $('bHome').click(); });
+
+// If the map can't start (sandboxed viewers block scripts, workers or tile requests), say so plainly
+const blocked = ()=>{ $('blocked').hidden=false; };
+$('blockedX').onclick=()=>{ $('blocked').hidden=true; };
+addEventListener('error',()=>{ if(!map || !map.isStyleLoaded()) blocked(); });
+try{ initFree(); }catch(e){ blocked(); }
+setTimeout(()=>{ if(mode==='free' && (!map || !map.isStyleLoaded())) blocked(); },9000);
+// Auto-start Google mode if a key was saved earlier
+if(store.get('blr3d_key')){ (async()=>{ body.classList.add('g'); if(await initGoogle($('ktype').value,$('key').value)) setMode('google'); else body.classList.remove('g'); })(); }
+}
+</script>
+</body>
+</html>
