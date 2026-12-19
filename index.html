@@ -127,7 +127,7 @@ body.hide #toggle{left:12px}
  <button id="bTour">▶ Cinematic tour</button>
  <button id="bOrbit">⟳ Orbit</button>
  <button id="bSat" class="fr on">Satellite</button>
- <button id="bNight" class="fr">Night</button>
+ <button id="bNight" class="fr">Time: Noon</button>
  <button id="bTilt">Tilt</button>
  <button id="bHome">City view</button>
 </nav>
@@ -207,13 +207,62 @@ $('toggle').onclick=()=>body.classList.toggle('hide');
 renderList();
 
 // ---------- Free mode: MapLibre with OSM 3D buildings + satellite + terrain ----------
-let map, sat = true, night = false;
+let map, sat = true;
+const roadColor = {};
+const TIMES = ['Noon','Golden hour','Night','Morning'];
+let tod = 'Noon';
 const SAT_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+// Procedural facade textures: Bengaluru-style plastered houses, office blocks and glass towers
+const WALLS = ['#efe6d2','#dca883','#f0dc9a','#e4e4de','#c9dbe0'];
+function rng(seed){ return ()=>((seed=Math.imul(seed^seed>>>15,seed|1)+0x6D2B79F5|0)>>>0)/4294967296; }
+function facade(kind, night){
+ const S=64, c=document.createElement('canvas'); c.width=c.height=S; const g=c.getContext('2d'), r=rng(kind.length*977+(night?7:1));
+ const lit=()=>r()<0.45 ? (r()<0.5?'#ffd27a':'#ffe9b8') : '#1d2230';
+ if(kind.startsWith('res')){
+  const wall = WALLS[+kind.slice(3)];
+  g.fillStyle = night ? '#2b2a33' : wall; g.fillRect(0,0,S,S);
+  for(let f=0;f<4;f++){
+   g.fillStyle = night ? 'rgba(0,0,0,.25)' : 'rgba(0,0,0,.07)'; g.fillRect(0,f*16+14,S,2);          // floor slab line
+   for(let w=0;w<3;w++){
+    const x=w*21+5, y=f*16+4;
+    g.fillStyle = night ? lit() : (r()<0.3?'#55606b':'#3d4651'); g.fillRect(x,y,11,8);              // window
+    if(!night){ g.fillStyle='rgba(255,255,255,.55)'; g.fillRect(x-1,y+8,13,1.5); }                   // sill
+   }
+  }
+ } else if(kind==='office'){
+  g.fillStyle = night ? '#24262e' : '#cfcac2'; g.fillRect(0,0,S,S);
+  for(let f=0;f<4;f++){
+   const y=f*16+4;
+   if(night){ for(let x=0;x<S;x+=8){ g.fillStyle=lit(); g.fillRect(x,y,7,9); } }
+   else { const gr=g.createLinearGradient(0,y,0,y+9); gr.addColorStop(0,'#7f9cb0'); gr.addColorStop(1,'#3e586b'); g.fillStyle=gr; g.fillRect(0,y,S,9);
+          g.fillStyle='rgba(255,255,255,.35)'; for(let x=0;x<S;x+=16) g.fillRect(x,y,1,9); }
+  }
+ } else { // glass curtain wall
+  const gr=g.createLinearGradient(0,0,S,S);
+  if(night){ gr.addColorStop(0,'#141a2a'); gr.addColorStop(1,'#0c111c'); } else { gr.addColorStop(0,'#8fb3c9'); gr.addColorStop(.5,'#4f7d99'); gr.addColorStop(1,'#6f97ad'); }
+  g.fillStyle=gr; g.fillRect(0,0,S,S);
+  if(night) for(let f=0;f<5;f++) for(let x=0;x<S;x+=8){ g.fillStyle=r()<0.35?'#cfe3ff':'rgba(0,0,0,0)'; g.fillRect(x+1,f*13+2,6,9); }
+  g.fillStyle = night ? 'rgba(120,140,170,.25)' : 'rgba(230,240,245,.6)';
+  for(let x=0;x<S;x+=8) g.fillRect(x,0,1,S);
+  for(let y=0;y<S;y+=13) g.fillRect(0,y,S,1.5);
+ }
+ return g.getImageData(0,0,S,S);
+}
+const TEX = ['res0','res1','res2','res3','res4','office','glass'];
+function putTextures(night){
+ for(const k of TEX){ const img=facade(k,night); if(map.hasImage(k)) map.updateImage(k,img); else map.addImage(k,img,{pixelRatio:4}); }
+}
+const H = ['coalesce',['get','render_height'],8];
+const HZ = ['interpolate',['linear'],['zoom'],13,0,14.5,H];
+const VAR = ['%',['+',['floor',['*',H,3.7]],['to-number',['coalesce',['id'],0],0]],5];
+const KIND = ['case',['>=',H,55],'glass',['>=',H,22],['case',['==',['%',['floor',H],3],0],'glass','office'],['concat','res',['to-string',VAR]]];
+
 function initFree(){
  if(!window.maplibregl){ blocked(); return; }
  map = new maplibregl.Map({
   container:'map', style:'https://tiles.openfreemap.org/styles/liberty',
-  center:[HOME.lon,HOME.lat], zoom:15.2, pitch:62, bearing:-20, maxPitch:85,
+  center:[HOME.lon,HOME.lat], zoom:16.3, pitch:64, bearing:-20, maxPitch:85,
   canvasContextAttributes:{antialias:true}, attributionControl:{compact:true}
  });
  map.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');
@@ -222,45 +271,63 @@ function initFree(){
   const layers = map.getStyle().layers;
   const firstLine = layers.find(l=>l['source-layer']==='transportation' || l.type==='symbol');
   map.addSource('sat',{type:'raster',tiles:[SAT_URL],tileSize:256,maxzoom:19,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'});
-  map.addLayer({id:'sat',type:'raster',source:'sat',paint:{'raster-saturation':0.1,'raster-contrast':0.08}}, firstLine && firstLine.id);
-  map.addSource('dem',{type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:14,attribution:'Terrain: Mapzen / AWS'});
+  map.addLayer({id:'sat',type:'raster',source:'sat',paint:{'raster-saturation':0.12,'raster-contrast':0.1,'raster-fade-duration':200}}, firstLine && firstLine.id);
+  const DEM = {type:'raster-dem',tiles:['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],encoding:'terrarium',tileSize:256,maxzoom:14,attribution:'Terrain: Mapzen / AWS'};
+  map.addSource('dem',DEM); map.addSource('dem2',DEM);
   map.setTerrain({source:'dem',exaggeration:1.4});
-  // Replace the stock building layer with a richer, height-shaded extrusion
+  map.addLayer({id:'hills',type:'hillshade',source:'dem2',paint:{'hillshade-exaggeration':0.3,'hillshade-shadow-color':'#1d2a22','hillshade-highlight-color':'#fff6e0'}}, firstLine && firstLine.id);
+  // Lakes read clearly over the photo
+  map.addLayer({id:'water-tint',type:'fill',source:'openmaptiles','source-layer':'water',paint:{'fill-color':'#2c6a86','fill-opacity':0.35}}, firstLine && firstLine.id);
+  // Replace the stock building layers with textured facades and separate roofs
   for(const l of layers) if(l.type==='fill-extrusion' || l.id==='building') map.removeLayer(l.id);
   const lbl = map.getStyle().layers.find(l=>l.type==='symbol');
+  putTextures(false);
   map.addLayer({id:'b3d',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:13,
-   paint:{
-    'fill-extrusion-color':buildingColor(),
-    'fill-extrusion-height':['interpolate',['linear'],['zoom'],13,0,14.5,['coalesce',['get','render_height'],8]],
-    'fill-extrusion-base':['coalesce',['get','render_min_height'],0],
-    'fill-extrusion-opacity':0.94,
-    'fill-extrusion-vertical-gradient':true
-   }}, lbl && lbl.id);
+   paint:{'fill-extrusion-pattern':KIND,'fill-extrusion-height':HZ,'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':1}}, lbl && lbl.id);
+  map.addLayer({id:'roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
+   paint:{'fill-extrusion-color':roofColor(),'fill-extrusion-base':HZ,'fill-extrusion-height':['interpolate',['linear'],['zoom'],13,0,14.5,['+',H,0.7]],'fill-extrusion-opacity':1}}, lbl && lbl.id);
   applyLook();
   hud('Bengaluru','Garden City · Silicon Valley of India');
  });
  map.on('error',e=>{ if(e && e.error && /openfreemap|style/i.test(String(e.error.message||''))) toast('Could not load map tiles: '+e.error.message); });
  for(const ev of ['mousedown','touchstart','wheel']) map.getCanvas().addEventListener(ev,()=>{ if(orbiting||touring) stopAll(); },{passive:true});
 }
-function buildingColor(){
- return night
-  ? ['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#2a2140',20,'#4b3478',50,'#8f63d9',100,'#d9b8ff',160,'#fff1c9']
-  : ['interpolate',['linear'],['coalesce',['get','render_height'],8],0,'#e9e2d6',15,'#e0d6c5',40,'#cbbfd9',80,'#a88fd6',150,'#7a52c7'];
+function roofColor(){
+ if(tod==='Night') return '#25242b';
+ // Flat concrete roofs, some terracotta, glass towers get dark plant-room roofs
+ return ['case',['>=',H,55],'#5d6870',['match',VAR,0,'#b8b1a5',1,'#a8644a',2,'#c3bcae',3,'#9c978f','#b0a99c']];
 }
+const LOOK = {
+ 'Morning':    {light:['#ffe3c4',0.45,[1.5,80,68]],  sky:['#9cc7ee','#ffd7ae','#f1dcc6'], sat:[1,0.05,0]},
+ 'Noon':       {light:['#ffffff',0.38,[1.5,200,25]], sky:['#6fa9e6','#e3edf6','#dfe8ef'], sat:[1,0.12,0]},
+ 'Golden hour':{light:['#ffad70',0.55,[1.5,285,74]], sky:['#4f73b8','#ff9f63','#e7a47c'], sat:[0.85,0.2,0.04]},
+ 'Night':      {light:['#f4efff',0.2,[1.5,200,30]], sky:['#04050c','#1d1736','#0a0c16'], sat:[0.28,-0.3,0]}
+};
 function applyLook(){
  if(!map || !map.getLayer('b3d')) return;
+ const L = LOOK[tod], night = tod==='Night';
  map.setLayoutProperty('sat','visibility',sat?'visible':'none');
- map.setPaintProperty('sat','raster-brightness-max',night?0.35:1);
- map.setPaintProperty('b3d','fill-extrusion-color',buildingColor());
+ map.setPaintProperty('sat','raster-brightness-max',L.sat[0]);
+ map.setPaintProperty('sat','raster-saturation',L.sat[1]);
+ map.setPaintProperty('hills','hillshade-exaggeration',night?0.1:0.3);
+ putTextures(night);
+ map.setPaintProperty('roof','fill-extrusion-color',roofColor());
  for(const l of map.getStyle().layers){
-  if(l.type==='background') map.setPaintProperty(l.id,'background-color',night?'#0b0f14':'#f1eee8');
+  if(l.type==='background') map.setPaintProperty(l.id,'background-color',night?'#0b0f14':'#e9e4da');
+  if(l.type==='line' && l['source-layer']==='transportation'){
+   // Keep road lines subtle over the photo; at night they glow like sodium streetlights
+   if(!(l.id in roadColor)) roadColor[l.id] = map.getPaintProperty(l.id,'line-color') ?? '#ffffff';
+   map.setPaintProperty(l.id,'line-color',night?'#f2b45e':roadColor[l.id]);
+   map.setPaintProperty(l.id,'line-opacity',sat?(night?0.8:0.4):1);
+  }
  }
+ // Terrain caches the ground image: re-attach it so the new light shows without panning
+ if(map.getTerrain()){ map.setTerrain(null); map.setTerrain({source:'dem',exaggeration:1.4}); }
  try{
-  map.setSky(night
-   ? {'sky-color':'#05060d','horizon-color':'#241a3d','fog-color':'#0a0c16','sky-horizon-blend':0.6,'horizon-fog-blend':0.4,'fog-ground-blend':0.3,'atmosphere-blend':0.6}
-   : {'sky-color':'#7fb6ea','horizon-color':'#e8eef5','fog-color':'#dfe7ee','sky-horizon-blend':0.5,'horizon-fog-blend':0.6,'fog-ground-blend':0.15,'atmosphere-blend':0.8});
-  map.setLight({anchor:'map',color:night?'#c9b6ff':'#ffffff',intensity:night?0.25:0.4,position:[1.5,night?200:210,night?20:40]});
+  map.setSky({'sky-color':L.sky[0],'horizon-color':L.sky[1],'fog-color':L.sky[2],'sky-horizon-blend':0.5,'horizon-fog-blend':0.55,'fog-ground-blend':night?0.3:0.12,'atmosphere-blend':night?0.5:0.8});
+  map.setLight({anchor:'map',color:L.light[0],intensity:L.light[1],position:L.light[2]});
  }catch(e){}
+ $('bNight').textContent = 'Time: '+tod;
 }
 
 // ---------- Google mode: CesiumJS + Google Photorealistic 3D Tiles ----------
@@ -363,7 +430,7 @@ async function tourStep(){
 $('bTour').onclick=()=>{ if(touring){stopAll();return;} stopAll(); touring=true; $('bTour').classList.add('on'); $('bTour').textContent='■ Stop tour'; tourStep(); };
 $('bOrbit').onclick=()=>{ if(orbiting) stopOrbit(); else { touring=false; clearTimeout(tourTimer); startOrbit(); } };
 $('bSat').onclick=()=>{ sat=!sat; $('bSat').classList.toggle('on',sat); applyLook(); };
-$('bNight').onclick=()=>{ night=!night; $('bNight').classList.toggle('on',night); applyLook(); };
+$('bNight').onclick=()=>{ tod=TIMES[(TIMES.indexOf(tod)+1)%TIMES.length]; $('bNight').classList.toggle('on',tod==='Night'); applyLook(); };
 $('bTilt').onclick=()=>{
  tilt=!tilt; $('bTilt').classList.toggle('on',!tilt); $('bTilt').textContent=tilt?'Tilt':'Top-down';
  if(mode==='free'&&map) map.easeTo({pitch:tilt?64:0,duration:900});
