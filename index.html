@@ -444,9 +444,10 @@ addEventListener('keydown',e=>{ if(e.target.tagName==='INPUT') return; if(e.key=
 // If the map can't start (sandboxed viewers block scripts, workers or tile requests), say so plainly
 const blocked = ()=>{ $('blocked').hidden=false; };
 $('blockedX').onclick=()=>{ $('blocked').hidden=true; };
-addEventListener('error',()=>{ if(!map || !map.isStyleLoaded()) blocked(); });
-try{ initFree(); }catch(e){ blocked(); }
-setTimeout(()=>{ if(mode==='free' && (!map || !map.isStyleLoaded())) blocked(); },9000);
+let mapReady = false;
+try{ initFree(); if(map) map.once('load',()=>{ mapReady=true; $('blocked').hidden=true; }); }catch(e){ console.error(e); blocked(); }
+// Only warn if the map never finished its first load (tiles still streaming later is normal)
+setTimeout(()=>{ if(mode==='free' && !mapReady) blocked(); },15000);
 // Auto-start Google mode if a key was saved earlier
 if(store.get('blr3d_key')){ (async()=>{ body.classList.add('g'); if(await initGoogle($('ktype').value,$('key').value)) setMode('google'); else body.classList.remove('g'); })(); }
 }
